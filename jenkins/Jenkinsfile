@@ -1,0 +1,217 @@
+// =============================================================================
+// Pipeline CI/CD sécurisé — Backend API + Application mobile Flutter
+//
+// Correspondance avec le plan du mémoire :
+//   7.1 Configuration de l'environnement -> agents Docker, outils
+//   7.2 Mise en place du pipeline        -> stages build/test/scan/deploy
+//   7.3 Conteneurisation mobile          -> stage "Build Mobile (Docker)"
+//   7.4 Automatisation du déploiement    -> stage "Deploy (Docker Compose)"
+//   8.1 Tests de sécurité (SAST/DAST)    -> stages Semgrep / OWASP ZAP
+//   8.2 Analyse des vulnérabilités       -> stages Trivy / Dependency-Check
+//   8.3 Simulation d'attaques            -> stage "DAST"
+//   6.2 Gestion des secrets              -> Jenkins Credentials Store (jamais en clair)
+// =============================================================================
+
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timeout(time: 45, unit: 'MINUTES')
+    }
+
+    environment {
+        REGISTRY            = "localhost:5000"
+        BACKEND_IMAGE        = "${REGISTRY}/cicd-mobile-backend"
+        MOBILE_WEB_IMAGE      = "${REGISTRY}/cicd-mobile-web-demo"
+        IMAGE_TAG            = "${env.BUILD_NUMBER}-${env.GIT_COMMIT?.take(7) ?: 'local'}"
+        // Secrets injectés uniquement via Jenkins Credentials — jamais en dur.
+        JWT_SECRET           = credentials('backend-jwt-secret')
+        DOCKERHUB_CREDENTIALS = credentials('registry-credentials')
+    }
+
+    stages {
+
+        stage('1. Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('2. Secrets Scan (Gitleaks)') {
+            steps {
+                sh '''
+                    docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
+                      detect --source=/repo --config=/repo/security/gitleaks.toml \
+                      --report-format=json --report-path=/repo/gitleaks-report.json --exit-code=1
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'gitleaks-report.json', allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('3. Backend: Install & Lint') {
+            steps {
+                dir('backend') {
+                    sh 'npm ci --no-audit --no-fund'
+                    sh 'npm run lint'
+                }
+            }
+        }
+
+        stage('4. Backend: Tests unitaires') {
+            steps {
+                dir('backend') {
+                    sh 'npm test'
+                }
+            }
+            post {
+                always {
+                    junit testResults: 'backend/coverage/junit.xml', allowEmptyResults: true
+                    publishHTML(target: [
+                        reportDir: 'backend/coverage/lcov-report',
+                        reportFiles: 'index.html',
+                        reportName: 'Backend Coverage Report'
+                    ])
+                }
+            }
+        }
+
+        stage('5. SAST (Semgrep)') {
+            steps {
+                sh '''
+                    docker run --rm -v "$PWD:/src" returntocorp/semgrep:latest \
+                      semgrep scan --config=/src/security/.semgrep.yml \
+                      --config=p/owasp-top-ten --config=p/nodejs \
+                      --error --json --output=/src/semgrep-report.json /src/backend
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'semgrep-report.json', allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('6. SCA - Dépendances (npm audit + OWASP Dependency-Check)') {
+            steps {
+                dir('backend') {
+                    sh 'npm audit --audit-level=high --json > ../npm-audit-report.json || true'
+                }
+                sh '''
+                    docker run --rm -v "$PWD:/src" owasp/dependency-check:latest \
+                      --scan /src/backend --format JSON --out /src/dependency-check-report \
+                      --suppression /src/security/dependency-check-suppressions.xml \
+                      --failOnCVSS 8
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'npm-audit-report.json,dependency-check-report/**', allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('7. Mobile: Analyze & Test (Flutter)') {
+            steps {
+                dir('mobile') {
+                    sh '''
+                        docker run --rm -v "$PWD:/app" -w /app ghcr.io/cirruslabs/flutter:3.22.2 \
+                          sh -c "flutter pub get && flutter analyze && flutter test --coverage"
+                    '''
+                }
+            }
+        }
+
+        stage('8. Build Images Docker') {
+            parallel {
+                stage('Backend image') {
+                    steps {
+                        sh "docker build -t ${BACKEND_IMAGE}:${IMAGE_TAG} -t ${BACKEND_IMAGE}:latest backend/"
+                    }
+                }
+                stage('Mobile web-demo image') {
+                    steps {
+                        sh "docker build --target web-demo -t ${MOBILE_WEB_IMAGE}:${IMAGE_TAG} -t ${MOBILE_WEB_IMAGE}:latest mobile/"
+                    }
+                }
+                stage('Mobile APK artifact') {
+                    steps {
+                        sh '''
+                            docker build --target apk-artifact -t apk-builder-tmp mobile/
+                            docker create --name apk-extract apk-builder-tmp
+                            docker cp apk-extract:/app-release.apk ./app-release.apk
+                            docker rm apk-extract
+                        '''
+                        archiveArtifacts artifacts: 'app-release.apk'
+                    }
+                }
+            }
+        }
+
+        stage('9. Scan Images (Trivy)') {
+            steps {
+                sh """
+                    docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                      -v \$PWD/security/trivy.yaml:/trivy.yaml \
+                      aquasec/trivy:latest --config /trivy.yaml image ${BACKEND_IMAGE}:${IMAGE_TAG}
+                """
+                sh """
+                    docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                      -v \$PWD/security/trivy.yaml:/trivy.yaml \
+                      aquasec/trivy:latest --config /trivy.yaml image ${MOBILE_WEB_IMAGE}:${IMAGE_TAG}
+                """
+            }
+        }
+
+        stage('10. Push Registry') {
+            when { branch 'main' }
+            steps {
+                sh 'echo "$DOCKERHUB_CREDENTIALS_PSW" | docker login $REGISTRY -u "$DOCKERHUB_CREDENTIALS_USR" --password-stdin'
+                sh "docker push ${BACKEND_IMAGE}:${IMAGE_TAG} && docker push ${BACKEND_IMAGE}:latest"
+                sh "docker push ${MOBILE_WEB_IMAGE}:${IMAGE_TAG} && docker push ${MOBILE_WEB_IMAGE}:latest"
+            }
+        }
+
+        stage('11. Deploy (Docker Compose - local/staging)') {
+            when { branch 'main' }
+            steps {
+                sh """
+                    IMAGE_TAG=${IMAGE_TAG} JWT_SECRET=\$JWT_SECRET \
+                    docker compose -f docker-compose.yml up -d --remove-orphans
+                """
+                sh 'sleep 5'
+            }
+        }
+
+        stage('12. DAST (OWASP ZAP Baseline)') {
+            when { branch 'main' }
+            steps {
+                sh '''
+                    docker run --rm -v "$PWD/security:/zap/wrk" -t \
+                      ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+                      -t http://backend:3000/api/health -c /zap/wrk/zap-rules.tsv \
+                      -r /zap/wrk/zap-report.html || true
+                '''
+                archiveArtifacts artifacts: 'security/zap-report.html', allowEmptyArchive: true
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker image prune -f --filter "until=48h" || true'
+        }
+        failure {
+            echo 'Pipeline échoué : voir les rapports archivés (gitleaks, semgrep, trivy, dependency-check, zap).'
+        }
+        success {
+            echo "Déploiement réussi — images taguées ${IMAGE_TAG}"
+        }
+    }
+}

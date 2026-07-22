@@ -1,0 +1,67 @@
+# Orchestration de la démo en local — chapitre 7.4 (automatisation du déploiement)
+#
+# Usage direct (sans Jenkins) :
+#   docker network create cicd-mobile-net   # une seule fois
+#   cp backend/.env.example backend/.env    # puis éditer JWT_SECRET
+#   JWT_SECRET=... docker compose up -d --build
+
+services:
+  registry:
+    image: registry:2
+    container_name: local-registry
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    networks:
+      - cicd-net
+
+  backend:
+    build:
+      context: ./backend
+    image: ${BACKEND_IMAGE:-localhost:5000/cicd-mobile-backend}:${IMAGE_TAG:-latest}
+    container_name: cicd-backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      JWT_SECRET: ${JWT_SECRET:?La variable JWT_SECRET est requise}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-*}
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/api/health', r => process.exit(r.statusCode===200?0:1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - cicd-net
+    # Durcissement runtime (chapitre 6.4)
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  mobile-web-demo:
+    build:
+      context: ./mobile
+      target: web-demo
+      args:
+        API_BASE_URL: http://localhost:3000/api
+    image: ${MOBILE_WEB_IMAGE:-localhost:5000/cicd-mobile-web-demo}:${IMAGE_TAG:-latest}
+    container_name: cicd-mobile-web-demo
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    networks:
+      - cicd-net
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  cicd-net:
+    external: true
+    name: cicd-mobile-net

@@ -1,0 +1,10 @@
+# Règles OWASP ZAP Baseline Scan — chapitre 8.1 (tests SAST/DAST)
+# Format : <id-regle>	<action: IGNORE|WARN|FAIL>	<url-regex optionnelle>
+#
+# Par défaut ZAP Baseline émet des WARN ; on fait passer en FAIL les
+# catégories critiques pour l'API démo, et on ignore les règles non
+# pertinentes pour une API JSON headless (ex. absence de CSP sur endpoints API).
+10038	FAIL	# Content Security Policy (CSP) Header Not Set
+10035	FAIL	# Strict-Transport-Security Header Not Set
+90022	FAIL	# Application Error Disclosure
+10021	IGNORE	# X-Content-Type-Options - non pertinent sur réponses JSON pures

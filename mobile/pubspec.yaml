@@ -1,0 +1,27 @@
+name: secure_cicd_mobile_demo
+description: >
+  Application mobile de démonstration (gestion de tâches) consommant l'API
+  backend, utilisée pour illustrer un pipeline CI/CD sécurisé pour une
+  application mobile conteneurisée.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.1
+  flutter_secure_storage: ^9.2.2
+  cupertino_icons: ^1.0.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  mockito: ^5.4.4
+  build_runner: ^2.4.9
+
+flutter:
+  uses-material-design: true

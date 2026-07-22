@@ -1,0 +1,22 @@
+# Configuration Gitleaks — détection de fuite de secrets (chapitre 2.2 / 6.2)
+title = "gitleaks-config-cicd-mobile"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Faux positifs connus (exemples de documentation)"
+paths = [
+  '''.*\.env\.example$''',
+  '''.*README\.md$''',
+]
+regexes = [
+  '''change-me-in-vault-or-jenkins-credentials''',
+  '''test-secret-not-for-production''',
+]
+
+[[rules]]
+id = "generic-api-key-mobile"
+description = "Clé API générique potentiellement codée en dur dans le code Dart/JS"
+regex = '''(?i)(api[_-]?key|secret|token)\s*[:=]\s*["'][0-9a-zA-Z\-_]{16,45}["']'''
+tags = ["key", "generic"]

@@ -1,0 +1,61 @@
+# Jenkins Configuration as Code — chapitre 6.1 (IAM) et 6.2 (gestion des secrets)
+#
+# Les valeurs de secrets ne sont JAMAIS écrites ici en clair : CASC substitue
+# les variables ${VAR_NAME} depuis l'environnement du conteneur Jenkins au
+# démarrage (elles-mêmes injectées via un fichier .env non commité, ou un
+# gestionnaire externe type Vault/Docker secrets — voir docker-compose.jenkins.yml).
+
+jenkins:
+  systemMessage: "Jenkins — Pipeline CI/CD sécurisé (démo mémoire)"
+  numExecutors: 2
+  mode: NORMAL
+
+  # --- IAM : contrôle d'accès basé sur les rôles (chapitre 6.1) ---
+  authorizationStrategy:
+    roleBased:
+      roles:
+        global:
+          - name: "admin"
+            permissions:
+              - "Overall/Administer"
+            assignments: ["admin"]
+          - name: "developer"
+            permissions:
+              - "Overall/Read"
+              - "Job/Build"
+              - "Job/Read"
+              - "Job/Workspace"
+            assignments: ["developers"]
+          - name: "viewer"
+            permissions:
+              - "Overall/Read"
+              - "Job/Read"
+            assignments: ["authenticated"]
+
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_USER}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+
+# --- Gestion des secrets (chapitre 6.2) : credentials chiffrés au repos ---
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: "registry-credentials"
+              username: "${REGISTRY_USER}"
+              password: "${REGISTRY_PASSWORD}"
+              description: "Identifiants du registre Docker privé"
+          - string:
+              scope: GLOBAL
+              id: "backend-jwt-secret"
+              secret: "${BACKEND_JWT_SECRET}"
+              description: "Secret JWT utilisé par le backend en environnement de déploiement"
+
+unclassified:
+  location:
+    url: "${JENKINS_URL:-http://localhost:8080/}"

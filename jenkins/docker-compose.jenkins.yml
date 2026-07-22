@@ -1,0 +1,39 @@
+# Lance un serveur Jenkins local avec accès au Docker de l'hôte (Docker-out-of-Docker),
+# nécessaire pour que le Jenkinsfile puisse construire/scanner des images.
+#
+# Usage :
+#   cp .env.jenkins.example .env.jenkins   # puis éditer les valeurs
+#   docker compose -f jenkins/docker-compose.jenkins.yml --env-file .env.jenkins up -d --build
+
+services:
+  jenkins:
+    build:
+      context: .
+      dockerfile: Dockerfile.jenkins
+    container_name: jenkins-cicd-demo
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+    environment:
+      JENKINS_ADMIN_USER: ${JENKINS_ADMIN_USER:?requis}
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?requis}
+      REGISTRY_USER: ${REGISTRY_USER:?requis}
+      REGISTRY_PASSWORD: ${REGISTRY_PASSWORD:?requis}
+      BACKEND_JWT_SECRET: ${BACKEND_JWT_SECRET:?requis}
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      # Docker-out-of-Docker : Jenkins pilote le moteur Docker de l'hôte.
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "999"   # GID du groupe "docker" sur l'hôte (ajuster selon la machine)
+    networks:
+      - cicd-net
+
+networks:
+  cicd-net:
+    external: true
+    name: cicd-mobile-net
+
+volumes:
+  jenkins_home:

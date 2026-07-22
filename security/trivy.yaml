@@ -1,0 +1,19 @@
+# Configuration Trivy — scan des images de conteneurs (chapitre 6.3 / 8.2)
+scan:
+  security-checks:
+    - vuln
+    - secret
+    - config
+
+severity:
+  - CRITICAL
+  - HIGH
+
+# Le pipeline échoue (exit-code=1) uniquement sur CRITICAL/HIGH sans correctif
+# ignoré explicitement ci-dessous, pour éviter de bloquer sur des CVE non
+# corrigeables à court terme (à documenter et revoir régulièrement).
+ignore-unfixed: false
+
+exit-code: 1
+
+# Fichier .trivyignore (à la racine du repo scanné) pour les exceptions ponctuelles.

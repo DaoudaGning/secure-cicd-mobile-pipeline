@@ -1,0 +1,32 @@
+# Règles Semgrep personnalisées en complément des rulesets publics
+# (p:ci, p:owasp-top-ten, p:javascript) utilisés dans le Jenkinsfile.
+# Chapitre 2.4 : outils de sécurité — SAST.
+
+rules:
+  - id: no-hardcoded-jwt-secret
+    languages: [javascript]
+    severity: ERROR
+    message: >
+      Ne jamais coder en dur un secret JWT. Utiliser la configuration
+      centralisée (src/config) alimentée par variables d'environnement /
+      Vault / Jenkins Credentials.
+    patterns:
+      - pattern-either:
+          - pattern: jwt.sign($PAYLOAD, "...", ...)
+          - pattern: jwt.verify($TOKEN, "...", ...)
+
+  - id: no-wildcard-cors-in-prod-code
+    languages: [javascript]
+    severity: WARNING
+    message: >
+      Éviter `origin: '*'` codé en dur pour CORS ; préférer une liste
+      blanche configurée par variable d'environnement.
+    patterns:
+      - pattern: cors({ origin: "*" })
+
+  - id: express-no-eval
+    languages: [javascript]
+    severity: ERROR
+    message: "Usage de eval() détecté — risque d'exécution de code arbitraire."
+    patterns:
+      - pattern: eval(...)

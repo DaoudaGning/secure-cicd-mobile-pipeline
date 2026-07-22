@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Suppressions OWASP Dependency-Check (chapitre 2.4 : SCA).
+  Chaque suppression DOIT être justifiée et datée ; à revoir à chaque revue
+  de sécurité trimestrielle (chapitre 6.4 : contrôles et validations).
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+  <!--
+  Exemple de structure (aucune suppression active par défaut) :
+  <suppress>
+    <notes><![CDATA[
+      Faux positif confirmé le 2026-01-15 : la CVE ne s'applique pas à notre
+      usage (fonctionnalité concernée non utilisée).
+    ]]></notes>
+    <packageUrl regex="true">^pkg:npm/example-package@.*$</packageUrl>
+    <cve>CVE-0000-00000</cve>
+  </suppress>
+  -->
+</suppressions>
