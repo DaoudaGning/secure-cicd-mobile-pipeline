@@ -29,11 +29,19 @@ pipeline {
         IMAGE_TAG            = "${env.BUILD_NUMBER}-${env.GIT_COMMIT?.take(7) ?: 'local'}"
         // Secrets injectés uniquement via Jenkins Credentials — jamais en dur.
         JWT_SECRET           = credentials('backend-jwt-secret')
-        HOST_WORKSPACE = "${WORKSPACE.replace('/var/jenkins_home', env.HOST_JENKINS_HOME)}"
         DOCKERHUB_CREDENTIALS = credentials('registry-credentials')
     }
 
     stages {
+
+        stage('0. Setup') {
+            steps {
+                script {
+                    env.HOST_WORKSPACE = env.WORKSPACE.replace('/var/jenkins_home', env.HOST_JENKINS_HOME)
+                    echo "HOST_WORKSPACE = ${env.HOST_WORKSPACE}"
+                }
+            }
+        }
 
         stage('1. Checkout') {
             steps {
