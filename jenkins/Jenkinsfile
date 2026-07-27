@@ -29,6 +29,7 @@ pipeline {
         IMAGE_TAG            = "${env.BUILD_NUMBER}-${env.GIT_COMMIT?.take(7) ?: 'local'}"
         // Secrets injectés uniquement via Jenkins Credentials — jamais en dur.
         JWT_SECRET           = credentials('backend-jwt-secret')
+        HOST_WORKSPACE = "${WORKSPACE.replace('/var/jenkins_home', env.HOST_JENKINS_HOME)}"
         DOCKERHUB_CREDENTIALS = credentials('registry-credentials')
     }
 
@@ -43,7 +44,7 @@ pipeline {
         stage('2. Secrets Scan (Gitleaks)') {
             steps {
                 sh '''
-                    docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
+                    docker run --rm -v "$HOST_WORKSPACE:/repo" zricethezav/gitleaks:latest \
                       detect --source=/repo --config=/repo/security/gitleaks.toml \
                       --report-format=json --report-path=/repo/gitleaks-report.json --exit-code=1
                 '''
@@ -85,7 +86,7 @@ pipeline {
         stage('5. SAST (Semgrep)') {
             steps {
                 sh '''
-                    docker run --rm -v "$PWD:/src" returntocorp/semgrep:latest \
+                    docker run --rm -v "$HOST_WORKSPACE:/src" returntocorp/semgrep:latest \
                       semgrep scan --config=/src/security/.semgrep.yml \
                       --config=p/owasp-top-ten --config=p/nodejs \
                       --error --json --output=/src/semgrep-report.json /src/backend
@@ -104,7 +105,7 @@ pipeline {
                     sh 'npm audit --audit-level=high --json > ../npm-audit-report.json || true'
                 }
                 sh '''
-                    docker run --rm -v "$PWD:/src" owasp/dependency-check:latest \
+                    docker run --rm -v "$HOST_WORKSPACE:/src" owasp/dependency-check:latest \
                       --scan /src/backend --format JSON --out /src/dependency-check-report \
                       --suppression /src/security/dependency-check-suppressions.xml \
                       --failOnCVSS 8
@@ -121,7 +122,7 @@ pipeline {
             steps {
                 dir('mobile') {
                     sh '''
-                        docker run --rm -v "$PWD:/app" -w /app ghcr.io/cirruslabs/flutter:3.22.2 \
+                        docker run --rm -v "$HOST_WORKSPACE:/app" -w /app ghcr.io/cirruslabs/flutter:3.22.2 \
                           sh -c "flutter pub get && flutter analyze && flutter test --coverage"
                     '''
                 }
@@ -158,12 +159,12 @@ pipeline {
             steps {
                 sh """
                     docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-                      -v \$PWD/security/trivy.yaml:/trivy.yaml \
+                      -v \$HOST_WORKSPACE/security/trivy.yaml:/trivy.yaml \
                       aquasec/trivy:latest --config /trivy.yaml image ${BACKEND_IMAGE}:${IMAGE_TAG}
                 """
                 sh """
                     docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-                      -v \$PWD/security/trivy.yaml:/trivy.yaml \
+                      -v \$HOST_WORKSPACE/security/trivy.yaml:/trivy.yaml \
                       aquasec/trivy:latest --config /trivy.yaml image ${MOBILE_WEB_IMAGE}:${IMAGE_TAG}
                 """
             }
@@ -193,7 +194,7 @@ pipeline {
             when { branch 'main' }
             steps {
                 sh '''
-                    docker run --rm -v "$PWD/security:/zap/wrk" -t \
+                    docker run --rm -v "$HOST_WORKSPACE/security:/zap/wrk" -t \
                       ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
                       -t http://backend:3000/api/health -c /zap/wrk/zap-rules.tsv \
                       -r /zap/wrk/zap-report.html || true
